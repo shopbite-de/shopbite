@@ -15,7 +15,9 @@ A batch leaves lessons in the chat, where the next session never reads them. The
 
    Withhold your own list of lessons: an agent handed conclusions confirms them.
 2. **Spawn** a fresh `general-purpose` agent with the brief below, filled in. Done when it returns proposals.
-3. **Present** the proposals to the user as diffs, grouped by target file. Apply only the approved ones; memory notes from the proposals may be written without asking. Commit doc and skill changes in their repos (local commit, pushed with the batch, private repos stay private: a lesson about a private repo goes into that repo or the workspace `CLAUDE.md`, never into a public one).
+3. **Present** the proposals to the user as diffs, grouped by target file. Apply only the approved ones; memory notes from the proposals may be written without asking.
+
+   Unattended, in a `factory` tick: apply the proposals that sharpen or prune a rule. A proposal that loosens a **guardrail** (private repos stay private, deploy windows, human steps, merge conditions, WIP limits, acceptance) waits for the user: append it to `$WS/.factory/proposals.md` and notify once. Commit the applied changes in their repos and push them. Commit doc and skill changes in their repos (local commit, pushed with the batch, private repos stay private: a lesson about a private repo goes into that repo or the workspace `CLAUDE.md`, never into a public one).
 
 ## Retro brief
 
