@@ -207,12 +207,14 @@ services:
       setup:
         condition: service_completed_successfully
 
-  # Catches all mails (order confirmations, registration) at http://localhost:8025
+  # Catches all mails (order confirmations, registration) at http://localhost:8025.
+  # Always on this machine only, whatever BIND_ADDRESS says: Mailpit has no login, and the
+  # password recovery mails of the Administration land here.
   mailpit:
     image: axllent/mailpit:latest
     restart: unless-stopped
     ports:
-      - "${BIND_ADDRESS:-127.0.0.1}:8025:8025"
+      - "127.0.0.1:8025:8025"
 
 volumes:
   db-data:
