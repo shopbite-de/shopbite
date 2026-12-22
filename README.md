@@ -39,7 +39,7 @@ Follow the first start with `docker compose logs -f setup`. When it prints `stor
 - **Send a message.** The contact form on http://localhost:3000/kontakt delivers to the shop address, which Mailpit catches as well.
 - **Change the menu.** Edit a price or a dish in the Admin (*Kataloge > Produkte*). The storefront shows the change after a minute or two.
 - **Set your opening hours.** *ShopBite > Öffnungszeiten* in the Admin menu (the demo is open around the clock). Add a holiday under *Feiertage* and the storefront shows the shop as closed.
-- **Work like the restaurant staff.** The [backoffice](https://github.com/shopbite-de/backoffice) on http://localhost:3010 is the simple admin for a restaurant: `chef` (Management) edits dishes, prices, sections, extras and opening hours, `theke` (Personal) sees today's orders, pauses online ordering and sets the delivery time. On a phone or tablet it installs as an app, and *Mein Zugang* sets up login with fingerprint or Face ID.
+- **Work like the restaurant staff.** The [backoffice](https://github.com/shopbite-de/backoffice) on http://localhost:3010 is the simple admin for a restaurant: `chef` (Management) edits dishes, prices, sections, extras and opening hours, `theke` (Personal) sees today's orders, pauses online ordering and sets the delivery time. On a phone or tablet it installs as an app (other devices reach port 3010 only with `BIND_ADDRESS` set, see [Going live](#going-live) first), and *Mein Zugang* sets up login with fingerprint or Face ID.
 - **Start with an empty menu.** `SEED_DEMO_MENU=0 docker compose up -d` on a fresh install creates the sales channel without the demo dishes.
 
 ## Make it your shop
@@ -107,7 +107,7 @@ docker compose -f compose.yaml -f compose.build.yaml up -d --build
 
 This stack is made for trying ShopBite locally. It uses fixed secrets and plain HTTP. For a real shop, follow the [documentation](https://shopbite.de/docs/intro): the production setup in [shopbite-de/shopware](https://github.com/shopbite-de/shopware) adds TLS, S3 storage and backups, and the storefront runs as your own Nuxt project on top of the ShopBite layer. The ports listen on `127.0.0.1` only; `BIND_ADDRESS=0.0.0.0` in `.env` opens all of them to your network. The default logins and secrets are public, so change them before you open the ports:
 
-- Set your own `ADMIN_PASSWORD`, `APP_SECRET` and `INSTANCE_ID` in `.env` before the first start.
+- Set your own `ADMIN_PASSWORD`, `APP_SECRET`, `INSTANCE_ID` and `STOREFRONT_SESSION_PASSWORD` in `.env` before the first start.
 - The backoffice sample accounts `chef` and `theke` always start with the password `shopbite`; no setting in `.env` changes it. Start the stack without `BIND_ADDRESS`, change both passwords in the Admin under *Einstellungen > Benutzer & Rechte*, then set `BIND_ADDRESS` and run `docker compose up -d` again. The new passwords survive restarts and updates. A deleted account comes back with the password `shopbite` on the next start, and so do both after `docker compose down -v`.
 
 ## Troubleshooting
