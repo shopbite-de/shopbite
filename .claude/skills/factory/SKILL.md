@@ -40,12 +40,12 @@ The user works alone and does one thing: **acceptance**. They test new features 
 
 1. **Lock**: `mkdir "$WS/.factory/lock"` and write the session name and start time into `$WS/.factory/lock/owner`. If it already exists and is younger than 12 hours, end the tick. If it is older, a tick died: take it over and log that. Done when you hold the lock. Removing it is the last action of every tick, also one that ends early.
 2. **Inventory** per public repo: open `factory` issues with their labels, open PRs, CI of `main`; plus the worktrees under `$WS/.worktrees/`, the running agents and the last log. Done when every open ticket has the one state that matches the world: a `building` ticket without an agent gets one in its worktree with its brief and "continue"; a merged PR moves its ticket on to step 9.
-3. **Acceptance**: for each `needs-acceptance` ticket, read the user's comments after the factory's demo comment.
+3. **Acceptance and feedback**: read the user's comments (see *Marker*) on every `factory` ticket, whatever its state, also `parked`, `building` and those closed in the last 14 days. A comment is open until a later factory comment answers it. The bullets apply to a feature on the demo, also one that is `parked` there for a setting; elsewhere a wish or a problem changes the ticket's brief, reopens the ticket or becomes a new one, and the reply says which.
    - Approval ("ok", "passt"): label `accepted`, and a `chore` ticket that promotes the switch (default on, or removed when it is no shop option).
    - A problem: label `rework`; the user's words, quoted, are the next brief for this ticket.
    - A question or an unclear answer: reply in the ticket and keep waiting.
 
-   Done when every comment of the user since the last tick has a reply or a label.
+   Done when no comment of the user is open: each has a reply in its ticket.
 4. **Signals** since the last tick (first tick: the last 7 days): read each source the workspace `CLAUDE.md` lists. A finding becomes a ticket, unless an open or recently closed ticket covers it (search first, then comment there). Give every fault its severity (see *Severity*); `severity:critical` makes it a `hotfix`.
    - Open issues without the `factory` label are the old **backlog**: adopt one that still holds (add the labels, and rewrite a German title or body in English), close one that no longer does, with the reason.
    - Renovate PRs: merge the green ones first, one at a time, with `$WS/bin/factory-renovate-merge <owner/repo> <pr>...` as a background task (it brings each PR up to date with `main`, merges it once green and waits for `main`'s CI; order-printer only inside a deploy window). A red one becomes a `chore` ticket only when it is still red after that loop and a rebase on the new `main`.
