@@ -105,7 +105,10 @@ docker compose -f compose.yaml -f compose.build.yaml up -d --build
 
 ## Going live
 
-This stack is made for trying ShopBite locally. It uses fixed secrets and plain HTTP. For a real shop, follow the [documentation](https://shopbite.de/docs/intro): the production setup in [shopbite-de/shopware](https://github.com/shopbite-de/shopware) adds TLS, S3 storage and backups, and the storefront runs as your own Nuxt project on top of the ShopBite layer. The ports listen on `127.0.0.1` only; `BIND_ADDRESS=0.0.0.0` in `.env` opens them to your network, together with your own `ADMIN_PASSWORD`, `APP_SECRET` and `INSTANCE_ID`.
+This stack is made for trying ShopBite locally. It uses fixed secrets and plain HTTP. For a real shop, follow the [documentation](https://shopbite.de/docs/intro): the production setup in [shopbite-de/shopware](https://github.com/shopbite-de/shopware) adds TLS, S3 storage and backups, and the storefront runs as your own Nuxt project on top of the ShopBite layer. The ports listen on `127.0.0.1` only; `BIND_ADDRESS=0.0.0.0` in `.env` opens all of them to your network. The default logins and secrets are public, so change them before you open the ports:
+
+- Set your own `ADMIN_PASSWORD`, `APP_SECRET` and `INSTANCE_ID` in `.env` before the first start.
+- The backoffice sample accounts `chef` and `theke` always start with the password `shopbite`; no setting in `.env` changes it. Start the stack without `BIND_ADDRESS`, change both passwords in the Admin under *Einstellungen > Benutzer & Rechte*, then set `BIND_ADDRESS` and run `docker compose up -d` again. The new passwords survive restarts and updates. A deleted account comes back with the password `shopbite` on the next start, and so do both after `docker compose down -v`.
 
 ## Troubleshooting
 

@@ -193,7 +193,7 @@ services:
     restart: unless-stopped
     read_only: true
     ports:
-      - "3010:3000"
+      - "${BIND_ADDRESS:-127.0.0.1}:3010:3000"
     environment:
       NUXT_SHOPWARE_URL: http://shopware:8000
       NUXT_RESTAURANT_NAME: ${RESTAURANT_NAME:-ShopBite Demo}
