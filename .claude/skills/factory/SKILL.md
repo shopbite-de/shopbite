@@ -48,7 +48,7 @@ The user works alone and does one thing: **acceptance**. They test new features 
    Done when no comment of the user is open: each has a reply in its ticket.
 4. **Signals** since the last tick (first tick: the last 7 days): read each source the workspace `CLAUDE.md` lists. A finding becomes a ticket, unless an open or recently closed ticket covers it (search first, then comment there). Give every fault its severity (see *Severity*); `severity:critical` makes it a `hotfix`.
    - Open issues without the `factory` label are the old **backlog**: adopt one that still holds (add the labels, and rewrite a German title or body in English), close one that no longer does, with the reason.
-   - Renovate PRs: merge the green ones first, one at a time, with `$WS/bin/factory-renovate-merge <owner/repo> <pr>...` as a background task (it brings each PR up to date with `main`, merges it once green and waits for `main`'s CI; order-printer only inside a deploy window). A red one becomes a `chore` ticket only when it is still red after that loop and a rebase on the new `main`.
+   - Renovate PRs: merge the green ones first, one at a time, with `$WS/bin/factory-renovate-merge <owner/repo> <pr>...` as a background task (it brings each PR up to date with `main`, merges it once green and waits for `main`'s CI). A red one becomes a `chore` ticket only when it is still red after that loop and a rebase on the new `main`.
    - A finding no public repo owns (operations only) goes where the workspace `CLAUDE.md` says, parked when it needs a human step.
    - At most five new tickets per tick, highest priority first; log the rest for the next tick.
 
