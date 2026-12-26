@@ -1,0 +1,117 @@
+{% set currency = order.currency.isoCode %}
+{# Shopware's default is UTC; same rule as the plugin's opening hours #}
+{% set timeZone = salesChannel.businessTimeZone|default('Europe/Berlin') %}
+{% set placedAt = order.orderDateTime|format_datetime('medium', 'short', timezone=timeZone, locale='en-GB') %}
+{% set telephone = config('ShopBitePlugin.config.telephone')|default('')|trim %}
+{# the first delivery with costs of 0 or more: a voucher for the delivery costs adds one below 0 #}
+{% set delivery = (order.deliveries ?? [])|filter(entry => entry.shippingCosts.totalPrice >= 0)|first %}
+{% set fulfillment = delivery.shippingMethod.translated.customFields.shopbite_fulfillment ?? '' %}
+{# the storefront writes the wished time into the first line of the comment, in German in every language #}
+{% set note = (order.customerComment ?? '')|trim %}
+{% set wishedTime = '' %}
+{% set firstLine = note|split("\n")|first|trim %}
+{% if firstLine matches '/^Wunsch(liefer|abhol)?zeit:\\s*\\d{1,2}:\\d{2}$/' %}
+{% set wishedTime = firstLine|split(':', 2)|last|trim %}
+{% set note = note|split("\n")|slice(1)|join("\n")|trim %}
+{% endif %}
+{% set address = fulfillment == 'pickup' ? null : (delivery.shippingOrderAddress ?? null) %}
+{# vouchers after the dishes #}
+{% set lines = order.nestedLineItems ?? [] %}
+{% set items = lines|filter(line => line.type != 'promotion')|merge(lines|filter(line => line.type == 'promotion')) %}
+{% set transaction = (order.transactions ?? [])|first %}
+{% set rounded = order.totalRounding.interval != 0.01 or order.totalRounding.decimals != order.itemRounding.decimals %}
+<div style="font-family:arial; font-size:14px; line-height:1.4; max-width:600px;">
+    <p>Hello {{ order.orderCustomer.firstName }} {{ order.orderCustomer.lastName }},</p>
+    <p>we received your order {{ order.orderNumber }} on {{ placedAt }}. Thank you!</p>
+    <table width="100%" cellpadding="0" cellspacing="0" style="font-family:arial; font-size:14px; line-height:1.4; border-collapse:collapse;">
+        {% for item in items %}
+            {% set children = item.type == 'container' ? (item.children ?? [])|filter(child => true) : [] %}
+            {% set dish = children|filter(child => child.referencedId == item.referencedId)|first ?: children|first ?: item %}
+            <tr>
+                <td style="padding:8px 12px 8px 0; border-bottom:1px solid #dddddd; vertical-align:top;">
+                    <strong>{% if item.type != 'promotion' %}{{ item.quantity }} × {% endif %}{{ dish.label }}</strong>
+                    {% for option in dish.payload.options ?? [] %}
+                        <br>{{ option.group }}: {{ option.option }}
+                    {% endfor %}
+                    {% for child in children|filter(child => child.id != dish.id) %}
+                        <br>+ {{ child.label }}
+                    {% endfor %}
+                    {% for ingredient in item.payload.without ?? [] %}
+                        <br>without {{ ingredient }}
+                    {% endfor %}
+                </td>
+                <td align="right" style="padding:8px 0; border-bottom:1px solid #dddddd; vertical-align:top; white-space:nowrap;">{{ item.totalPrice|currency(currency) }}</td>
+            </tr>
+        {% endfor %}
+        {% for entry in order.deliveries ?? [] %}
+            {% if entry.shippingCosts.totalPrice != 0 %}
+                <tr>
+                    <td style="padding:8px 12px 0 0;">{{ entry.shippingCosts.totalPrice > 0 ? 'Delivery costs' : 'Discount on delivery costs' }}</td>
+                    <td align="right" style="padding:8px 0 0; white-space:nowrap;">{{ entry.shippingCosts.totalPrice|currency(currency) }}</td>
+                </tr>
+            {% endif %}
+        {% endfor %}
+        <tr>
+            <td style="padding:8px 12px 0 0;">Net total</td>
+            <td align="right" style="padding:8px 0 0; white-space:nowrap;">{{ order.amountNet|currency(currency) }}</td>
+        </tr>
+        {% for tax in order.price.calculatedTaxes ?? [] %}
+            <tr>
+                <td style="padding:0 12px 0 0;">{{ order.taxStatus == 'net' ? 'plus' : 'incl.' }} {{ tax.taxRate }} % VAT</td>
+                <td align="right" style="white-space:nowrap;">{{ tax.tax|currency(currency) }}</td>
+            </tr>
+        {% endfor %}
+        {% if rounded %}
+            <tr>
+                <td style="padding:0 12px 0 0;">Total</td>
+                <td align="right" style="white-space:nowrap;">{{ order.price.rawTotal|currency(currency, decimals=order.itemRounding.decimals) }}</td>
+            </tr>
+        {% endif %}
+        <tr>
+            <td style="padding:8px 12px 8px 0; font-size:16px;"><strong>{{ rounded ? 'Total rounded' : 'Total' }}</strong></td>
+            <td align="right" style="padding:8px 0; font-size:16px; white-space:nowrap;"><strong>{{ order.price.totalPrice|currency(currency, decimals=order.totalRounding.decimals) }}</strong></td>
+        </tr>
+    </table>
+    {% if delivery %}
+        <p>
+            {% if fulfillment == 'pickup' %}
+                <strong>Pickup</strong>
+            {% elseif fulfillment == 'delivery' %}
+                <strong>Delivery</strong>
+            {% else %}
+                <strong>Delivery or pickup:</strong> {{ delivery.shippingMethod.translated.name }}
+            {% endif %}
+            {% if wishedTime %}
+                <br>{{ fulfillment == 'pickup' ? 'Requested pickup time' : 'Requested delivery time' }}: {{ wishedTime }}
+            {% endif %}
+        </p>
+    {% endif %}
+    {% if address %}
+        <p>
+            <strong>Delivery address</strong>
+            {% if address.company %}<br>{{ address.company }}{% endif %}
+            <br>{{ address.firstName }} {{ address.lastName }}
+            <br>{{ address.street }}
+            {% if address.additionalAddressLine1 %}<br>{{ address.additionalAddressLine1 }}{% endif %}
+            {% if address.additionalAddressLine2 %}<br>{{ address.additionalAddressLine2 }}{% endif %}
+            <br>{{ address.zipcode }} {{ address.city }}
+        </p>
+    {% endif %}
+    {% if note %}
+        <p><strong>Your message</strong><br>{{ note|nl2br }}</p>
+    {% endif %}
+    {% if transaction %}
+        <p>
+            <strong>Payment method</strong>
+            <br>{{ transaction.paymentMethod.translated.name }}
+            {% if transaction.paymentMethod.translated.description ?? '' %}<br>{{ transaction.paymentMethod.translated.description }}{% endif %}
+        </p>
+    {% endif %}
+    {% if telephone %}
+        <p>Questions about your order? Please call us: {{ telephone }}</p>
+    {% endif %}
+    {% if config('core.cart.showLegalGuaranteeNotice') %}
+        <p>Information about your statutory warranty rights: <a href="{{ context.languageId|sw_legal_guarantee_notice_link }}">{{ context.languageId|sw_legal_guarantee_notice_link }}</a></p>
+    {% endif %}
+    <p>Kind regards<br>{{ salesChannel.translated.name }}</p>
+</div>

@@ -1,0 +1,106 @@
+{% set currency = order.currency.isoCode %}
+{# Shopware's default is UTC; same rule as the plugin's opening hours #}
+{% set timeZone = salesChannel.businessTimeZone|default('Europe/Berlin') %}
+{% set placedAt = order.orderDateTime|format_datetime('medium', 'short', timezone=timeZone, locale='de-DE') %}
+{% set telephone = config('ShopBitePlugin.config.telephone')|default('')|trim %}
+{# the first delivery with costs of 0 or more: a voucher for the delivery costs adds one below 0 #}
+{% set delivery = (order.deliveries ?? [])|filter(entry => entry.shippingCosts.totalPrice >= 0)|first %}
+{% set fulfillment = delivery.shippingMethod.translated.customFields.shopbite_fulfillment ?? '' %}
+{# the storefront writes the wished time into the first line of the comment, in German in every language #}
+{% set note = (order.customerComment ?? '')|trim %}
+{% set wishedTime = '' %}
+{% set firstLine = note|split("\n")|first|trim %}
+{% if firstLine matches '/^Wunsch(liefer|abhol)?zeit:\\s*\\d{1,2}:\\d{2}$/' %}
+{% set wishedTime = firstLine|split(':', 2)|last|trim %}
+{% set note = note|split("\n")|slice(1)|join("\n")|trim %}
+{% endif %}
+{% set address = fulfillment == 'pickup' ? null : (delivery.shippingOrderAddress ?? null) %}
+{# vouchers after the dishes #}
+{% set lines = order.nestedLineItems ?? [] %}
+{% set items = lines|filter(line => line.type != 'promotion')|merge(lines|filter(line => line.type == 'promotion')) %}
+{% set transaction = (order.transactions ?? [])|first %}
+{% set rounded = order.totalRounding.interval != 0.01 or order.totalRounding.decimals != order.itemRounding.decimals %}
+Guten Tag {{ order.orderCustomer.firstName }} {{ order.orderCustomer.lastName }},
+
+wir haben Ihre Bestellung {{ order.orderNumber }} am {{ placedAt }} Uhr erhalten. Vielen Dank!
+
+{% for item in items %}
+{% set children = item.type == 'container' ? (item.children ?? [])|filter(child => true) : [] %}
+{% set dish = children|filter(child => child.referencedId == item.referencedId)|first ?: children|first ?: item %}
+{% if item.type != 'promotion' %}{{ item.quantity }} × {% endif %}{{ dish.label }}: {{ item.totalPrice|currency(currency) }}
+{% for option in dish.payload.options ?? [] %}
+   {{ option.group }}: {{ option.option }}
+{% endfor %}
+{% for child in children|filter(child => child.id != dish.id) %}
+   + {{ child.label }}
+{% endfor %}
+{% for ingredient in item.payload.without ?? [] %}
+   ohne {{ ingredient }}
+{% endfor %}
+{% endfor %}
+
+{% for entry in order.deliveries ?? [] %}
+{% if entry.shippingCosts.totalPrice != 0 %}
+{{ entry.shippingCosts.totalPrice > 0 ? 'Lieferkosten' : 'Rabatt auf die Lieferkosten' }}: {{ entry.shippingCosts.totalPrice|currency(currency) }}
+{% endif %}
+{% endfor %}
+Summe netto: {{ order.amountNet|currency(currency) }}
+{% for tax in order.price.calculatedTaxes ?? [] %}
+{{ order.taxStatus == 'net' ? 'zzgl.' : 'inkl.' }} {{ tax.taxRate }} % MwSt.: {{ tax.tax|currency(currency) }}
+{% endfor %}
+{% if rounded %}
+Gesamtbetrag: {{ order.price.rawTotal|currency(currency, decimals=order.itemRounding.decimals) }}
+{% endif %}
+{{ rounded ? 'Gesamtbetrag gerundet' : 'Gesamtbetrag' }}: {{ order.price.totalPrice|currency(currency, decimals=order.totalRounding.decimals) }}
+
+{% if delivery %}
+{% if fulfillment == 'pickup' %}
+Abholung
+{% elseif fulfillment == 'delivery' %}
+Lieferung
+{% else %}
+Lieferung oder Abholung: {{ delivery.shippingMethod.translated.name }}
+{% endif %}
+{% if wishedTime %}
+{{ fulfillment == 'pickup' ? 'Wunschabholzeit' : 'Wunschlieferzeit' }}: {{ wishedTime }} Uhr
+{% endif %}
+
+{% endif %}
+{% if address %}
+Lieferadresse:
+{% if address.company %}
+{{ address.company }}
+{% endif %}
+{{ address.firstName }} {{ address.lastName }}
+{{ address.street }}
+{% if address.additionalAddressLine1 %}
+{{ address.additionalAddressLine1 }}
+{% endif %}
+{% if address.additionalAddressLine2 %}
+{{ address.additionalAddressLine2 }}
+{% endif %}
+{{ address.zipcode }} {{ address.city }}
+
+{% endif %}
+{% if note %}
+Ihre Nachricht:
+{{ note }}
+
+{% endif %}
+{% if transaction %}
+Zahlungsart: {{ transaction.paymentMethod.translated.name }}
+{% if transaction.paymentMethod.translated.description ?? '' %}
+{{ transaction.paymentMethod.translated.description }}
+{% endif %}
+
+{% endif %}
+{% if telephone %}
+Fragen zu Ihrer Bestellung? Rufen Sie uns bitte an: {{ telephone }}
+
+{% endif %}
+{% if config('core.cart.showLegalGuaranteeNotice') %}
+Hinweis zu Ihren gesetzlichen Gewährleistungsrechten: {{ context.languageId|sw_legal_guarantee_notice_link }}
+
+{% endif %}
+Viele Grüße
+{{ salesChannel.translated.name }}
