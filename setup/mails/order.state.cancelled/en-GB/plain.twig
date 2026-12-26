@@ -1,0 +1,13 @@
+{% set telephone = config('ShopBitePlugin.config.telephone')|default('')|trim %}
+Hello {{ order.orderCustomer.firstName }} {{ order.orderCustomer.lastName }},
+
+your order {{ order.orderNumber }} has been cancelled.
+
+{% if telephone %}
+Do you have any questions? Please call us: {{ telephone }}
+{% else %}
+Do you have any questions? Please contact the restaurant directly.
+{% endif %}
+
+Kind regards
+{{ salesChannel.translated.name }}

@@ -13,6 +13,9 @@ Runs as the `setup` service of compose.yaml after Shopware is up:
 4. prepares the backoffice: two sample accounts (chef = Management, theke =
    Personal of the ShopBite branch), passkeys for http://localhost:3010, and
    /config/backoffice.env (branch, menu category, session password)
+5. replaces the texts of Shopware's mails about the state of an order with those
+   in mails/<template type>/<locale>/ (subject, html and plain), only where
+   nobody has edited them
 
 Everything is created only once: on later starts the script finds the sales
 channel and the menu and only writes the storefront config, so changes made in
@@ -491,6 +494,51 @@ def setup_backoffice(api, ctx):
     print(f"backoffice config written, open {BACKOFFICE_URL}")
 
 
+def load_mails():
+    """Mail texts by template type and locale: {"order.state.completed": {"de-DE": {"subject": ...}}}"""
+    root = os.path.join(HERE, "mails")
+    mails = {}
+    for technical_name in sorted(os.listdir(root)):
+        for locale in sorted(os.listdir(os.path.join(root, technical_name))):
+            texts = {}
+            for field, name in (("subject", "subject"), ("contentHtml", "html"), ("contentPlain", "plain")):
+                with open(os.path.join(root, technical_name, locale, name + ".twig"), encoding="utf-8") as f:
+                    texts[field] = f.read().strip()
+            mails.setdefault(technical_name, {})[locale] = texts
+    return mails
+
+
+def setup_mails(api, channel):
+    """Writes our texts into Shopware's default mail templates, which its flows already send.
+
+    Shopware sets updatedAt of a translation with the first write through the API or the
+    Administration. Empty means: still the text Shopware installed. So a language somebody has
+    edited stays as it is (all of it, subject and body belong together), and so do our own texts
+    once written. Templates newer than the sales channel are not Shopware's but made in the
+    Administration: a duplicate has no updatedAt and keeps systemDefault, even with edited texts."""
+    mails = load_mails()
+    locales = {row["id"]: row["locale"]["code"] for row in api.search("language", {"associations": {"locale": {}}})}
+    templates = api.search("mail-template", {
+        "filter": [{"type": "range", "field": "createdAt", "parameters": {"lt": channel["createdAt"]}},
+                   {"type": "equalsAny", "field": "mailTemplateType.technicalName", "value": list(mails)}],
+        "associations": {"mailTemplateType": {}, "translations": {}},
+    })
+    payload, written = [], []
+    for template in templates:
+        technical_name = template["mailTemplateType"]["technicalName"]
+        translations = {}
+        for row in template["translations"]:
+            locale = locales.get(row["languageId"])
+            if locale in mails[technical_name] and not row["updatedAt"]:
+                translations[row["languageId"]] = mails[technical_name][locale]
+                written.append(f"{technical_name} ({locale})")
+        if translations:
+            payload.append({"id": template["id"], "translations": translations})
+    if payload:
+        api.sync([{"action": "upsert", "entity": "mail_template", "payload": payload}])
+        print("mail texts written: " + ", ".join(sorted(written)))
+
+
 def main():
     api = Api()
     api.login()
@@ -520,6 +568,10 @@ def main():
             f.write("".join(f"{k}={v}\n" for k, v in dev.items()))
         os.chmod(DEV_ENV_FILE, 0o666)
     print(f"storefront config written, open {STOREFRONT_URL}")
+    try:
+        setup_mails(api, channel)
+    except Exception as err:  # noqa: BLE001 - the shop works with Shopware's own texts, too
+        print(f"mail texts not written: {err}", file=sys.stderr)
     setup_backoffice(api, ctx)
 
 

@@ -1,0 +1,6 @@
+<div style="font-family:arial; font-size:14px;">
+    <p>Hello {{ order.orderCustomer.firstName }} {{ order.orderCustomer.lastName }},</p>
+    <p>your order {{ order.orderNumber }} is ready. If you chose pickup, you can collect it now. If you chose delivery, we bring it to you.</p>
+    <p>Thank you for your order!</p>
+    <p>Kind regards<br>{{ salesChannel.translated.name }}</p>
+</div>

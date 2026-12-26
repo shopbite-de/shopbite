@@ -1,0 +1,11 @@
+{% set telephone = config('ShopBitePlugin.config.telephone')|default('')|trim %}
+<div style="font-family:arial; font-size:14px;">
+    <p>Hello {{ order.orderCustomer.firstName }} {{ order.orderCustomer.lastName }},</p>
+    <p>your order {{ order.orderNumber }} has been cancelled.</p>
+    {% if telephone %}
+        <p>Do you have any questions? Please call us: {{ telephone }}</p>
+    {% else %}
+        <p>Do you have any questions? Please contact the restaurant directly.</p>
+    {% endif %}
+    <p>Kind regards<br>{{ salesChannel.translated.name }}</p>
+</div>
