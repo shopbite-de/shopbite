@@ -13,9 +13,9 @@ Runs as the `setup` service of compose.yaml after Shopware is up:
 4. prepares the backoffice: two sample accounts (chef = Management, theke =
    Personal of the ShopBite branch), passkeys for http://localhost:3010, and
    /config/backoffice.env (branch, menu category, session password)
-5. replaces the texts of Shopware's mails about the state of an order with those
-   in mails/<template type>/<locale>/ (subject, html and plain), only where
-   nobody has edited them
+5. replaces the texts of Shopware's order confirmation and of its mails about the
+   state of an order with those in mails/<template type>/<locale>/ (subject, html
+   and plain), only where nobody has edited them
 
 Everything is created only once: on later starts the script finds the sales
 channel and the menu and only writes the storefront config, so changes made in

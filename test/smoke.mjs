@@ -62,6 +62,16 @@ async function adminPost(path, body, token) {
   return response.json();
 }
 
+/** HTML and text of a mail in Mailpit; fails when one of its links is dead. */
+async function readMail(id) {
+  const { HTML, Text } = await (await fetch(`${MAILPIT}/api/v1/message/${id}`)).json();
+  for (const link of new Set(`${HTML}\n${Text}`.match(/https?:\/\/[^\s"'<>]+/g))) {
+    const response = await fetch(link).catch(() => null);
+    expect(response?.ok, `dead link in the mail: ${link} (${response ? `HTTP ${response.status}` : "no answer"})`);
+  }
+  return { HTML, Text };
+}
+
 await fetch(`${MAILPIT}/api/v1/messages`, { method: "DELETE" });
 
 await step("start page", async () => {
@@ -155,14 +165,24 @@ await step("contact form", async () => {
 
 await step("mails in Mailpit", async () => {
   // mails leave through the message queue, give the worker a moment
-  let subjects = [];
-  for (let i = 0; i < 30; i++) {
-    const { messages } = await (await fetch(`${MAILPIT}/api/v1/messages`)).json();
-    subjects = messages.map((m) => m.Subject);
-    if (subjects.some((s) => /Bestellbestätigung/.test(s)) && subjects.some((s) => /Kontaktanfrage/.test(s))) return;
-    await new Promise((r) => setTimeout(r, 2000));
+  let messages = [];
+  let confirmation;
+  let contact;
+  for (let i = 0; i < 30 && !(confirmation && contact); i++) {
+    if (i) await new Promise((r) => setTimeout(r, 2000));
+    ({ messages } = await (await fetch(`${MAILPIT}/api/v1/messages`)).json());
+    confirmation = messages.find((m) => /Bestellbestätigung/.test(m.Subject));
+    contact = messages.find((m) => /Kontaktanfrage/.test(m.Subject));
   }
-  throw new Error(`expected order confirmation and contact mail, got: ${subjects.join(", ") || "none"}`);
+  expect(confirmation && contact, `expected order confirmation and contact mail, got: ${messages.map((m) => m.Subject).join(", ") || "none"}`);
+
+  // setup/mails/order_confirmation_mail/de-DE: the dish with its extra, delivery, wished time and address
+  const { HTML, Text } = await readMail(confirmation.ID);
+  for (const [part, body] of [["HTML", HTML], ["text", Text]]) {
+    for (const expected of [/1 × Pizza Margherita/, /\+ Extra Salami/, /Wunschlieferzeit: \d{2}:\d{2} Uhr/, /Musterstraße 1/, /Barzahlung/]) {
+      expect(expected.test(body), `${expected} is missing in the ${part} of the order confirmation:\n${Text}`);
+    }
+  }
 });
 
 await step("mail when the order goes to the kitchen", async () => {
@@ -195,12 +215,8 @@ await step("mail when the order goes to the kitchen", async () => {
   const stateMails = messages.map((m) => m.Subject).filter((s) => !others.some((other) => s.includes(other)));
   expect(stateMails.length === 1, `expected one mail about the new state, got: ${stateMails.join(", ")}`);
 
-  const { HTML, Text } = await (await fetch(`${MAILPIT}/api/v1/message/${mail.ID}`)).json();
+  const { HTML, Text } = await readMail(mail.ID);
   expect(HTML.includes(order.orderNumber) && Text.includes(order.orderNumber), "no order number in the mail");
-  for (const link of new Set(`${HTML}\n${Text}`.match(/https?:\/\/[^\s"'<>]+/g))) {
-    const { status } = await fetch(link);
-    expect(status < 400, `dead link in the mail: ${link} (HTTP ${status})`);
-  }
 });
 
 await browser.close();
