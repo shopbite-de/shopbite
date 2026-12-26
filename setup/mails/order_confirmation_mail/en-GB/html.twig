@@ -13,11 +13,28 @@
 {% if firstLine matches '/^Wunsch(liefer|abhol)?zeit:\\s*\\d{1,2}:\\d{2}$/' %}
 {% set wishedTime = firstLine|split(':', 2)|last|trim %}
 {% set note = note|split("\n")|slice(1)|join("\n")|trim %}
+{# a shipping method without the field: the wished time tells #}
+{% if fulfillment == '' and firstLine starts with 'Wunschabholzeit' %}
+{% set fulfillment = 'pickup' %}
+{% elseif fulfillment == '' and firstLine starts with 'Wunschlieferzeit' %}
+{% set fulfillment = 'delivery' %}
 {% endif %}
+{% endif %}
+{# delivery address; billing address when it differs, for a pickup when it has a company #}
 {% set address = fulfillment == 'pickup' ? null : (delivery.shippingOrderAddress ?? null) %}
-{# vouchers after the dishes #}
-{% set lines = order.nestedLineItems ?? [] %}
-{% set items = lines|filter(line => line.type != 'promotion')|merge(lines|filter(line => line.type == 'promotion')) %}
+{% set billing = (order.addresses ?? [])|filter(entry => entry.id == order.billingAddressId)|first ?: null %}
+{% set addresses = address ? { 'Delivery address': address } : {} %}
+{% if billing %}
+{% set texts = [address, billing]|map(entry => entry ? [entry.company, entry.firstName, entry.lastName, entry.street, entry.additionalAddressLine1, entry.additionalAddressLine2, entry.zipcode, entry.city]|join('|') : '') %}
+{% set differs = address ? texts[0] != texts[1] : billing.company %}
+{% if differs %}
+{% set addresses = addresses|merge({ 'Billing address': billing }) %}
+{% endif %}
+{% endif %}
+{# vouchers after the dishes; one for the delivery costs is 0 here and has its own line below #}
+{% set lines = (order.lineItems ?? [])|sort((a, b) => a.position <=> b.position) %}
+{% set roots = lines|filter(line => not line.parentId) %}
+{% set items = roots|filter(line => line.type != 'promotion')|merge(roots|filter(line => line.type == 'promotion' and line.totalPrice != 0)) %}
 {% set transaction = (order.transactions ?? [])|first %}
 {% set rounded = order.totalRounding.interval != 0.01 or order.totalRounding.decimals != order.itemRounding.decimals %}
 <div style="font-family:arial; font-size:14px; line-height:1.4; max-width:600px;">
@@ -25,11 +42,11 @@
     <p>we received your order {{ order.orderNumber }} on {{ placedAt }}. Thank you!</p>
     <table width="100%" cellpadding="0" cellspacing="0" style="font-family:arial; font-size:14px; line-height:1.4; border-collapse:collapse;">
         {% for item in items %}
-            {% set children = item.type == 'container' ? (item.children ?? [])|filter(child => true) : [] %}
+            {% set children = lines|filter(line => line.parentId == item.id) %}
             {% set dish = children|filter(child => child.referencedId == item.referencedId)|first ?: children|first ?: item %}
             <tr>
                 <td style="padding:8px 12px 8px 0; border-bottom:1px solid #dddddd; vertical-align:top;">
-                    <strong>{% if item.type != 'promotion' %}{{ item.quantity }} × {% endif %}{{ dish.label }}</strong>
+                    <strong>{% if item.type not in ['promotion', 'credit'] %}{{ item.quantity }} × {% endif %}{{ dish.label }}</strong>
                     {% for option in dish.payload.options ?? [] %}
                         <br>{{ option.group }}: {{ option.option }}
                     {% endfor %}
@@ -86,17 +103,17 @@
             {% endif %}
         </p>
     {% endif %}
-    {% if address %}
+    {% for title, entry in addresses %}
         <p>
-            <strong>Delivery address</strong>
-            {% if address.company %}<br>{{ address.company }}{% endif %}
-            <br>{{ address.firstName }} {{ address.lastName }}
-            <br>{{ address.street }}
-            {% if address.additionalAddressLine1 %}<br>{{ address.additionalAddressLine1 }}{% endif %}
-            {% if address.additionalAddressLine2 %}<br>{{ address.additionalAddressLine2 }}{% endif %}
-            <br>{{ address.zipcode }} {{ address.city }}
+            <strong>{{ title }}</strong>
+            {% if entry.company %}<br>{{ entry.company }}{% endif %}
+            <br>{{ entry.firstName }} {{ entry.lastName }}
+            <br>{{ entry.street }}
+            {% if entry.additionalAddressLine1 %}<br>{{ entry.additionalAddressLine1 }}{% endif %}
+            {% if entry.additionalAddressLine2 %}<br>{{ entry.additionalAddressLine2 }}{% endif %}
+            <br>{{ entry.zipcode }} {{ entry.city }}
         </p>
-    {% endif %}
+    {% endfor %}
     {% if note %}
         <p><strong>Your message</strong><br>{{ note|nl2br }}</p>
     {% endif %}
