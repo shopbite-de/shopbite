@@ -1,15 +1,20 @@
 // End-to-end smoke test of the running quickstart stack (docker compose up -d):
-// start page, a dish in every menu section, pizza with an extra, guest checkout with delivery, contact form, both mails in Mailpit.
+// start page, a dish in every menu section, pizza with an extra, guest checkout with delivery, contact form,
+// both mails in Mailpit, mail about a new state of the order (setup/mails/).
 //
 //   cd test && npm ci && npx playwright install chromium && npm run smoke
 //
 // Exits non-zero on the first failed step. SMOKE_SCREENSHOTS=<dir> keeps a screenshot per step.
+// Shopware takes 3 contact forms per client in 30 s: wait 30 s between runs.
 import { chromium } from "playwright";
 import { mkdirSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 
 const STOREFRONT = process.env.STOREFRONT_URL ?? "http://localhost:3000";
 const MAILPIT = process.env.MAILPIT_URL ?? "http://localhost:8025";
+const SHOPWARE = process.env.SHOPWARE_URL ?? "http://localhost:8000";
+const ADMIN_USER = process.env.ADMIN_USER ?? "admin";
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? "shopbite";
 const SHOTS = process.env.SMOKE_SCREENSHOTS;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
@@ -45,6 +50,16 @@ function hid(key) {
   bytes[6] = (bytes[6] & 0x0f) | 0x50;
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
   return bytes.toString("hex");
+}
+
+async function adminPost(path, body, token) {
+  const response = await fetch(`${SHOPWARE}/api${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json", ...(token && { authorization: `Bearer ${token}` }) },
+    body: JSON.stringify(body),
+  });
+  expect(response.ok, `POST /api${path}: HTTP ${response.status}`);
+  return response.json();
 }
 
 await fetch(`${MAILPIT}/api/v1/messages`, { method: "DELETE" });
@@ -148,6 +163,37 @@ await step("mails in Mailpit", async () => {
     await new Promise((r) => setTimeout(r, 2000));
   }
   throw new Error(`expected order confirmation and contact mail, got: ${subjects.join(", ") || "none"}`);
+});
+
+await step("mail when the order goes to the kitchen", async () => {
+  const { access_token: token } = await adminPost("/oauth/token", {
+    grant_type: "password", client_id: "administration", scope: "write", username: ADMIN_USER, password: ADMIN_PASSWORD,
+  });
+  const orders = await adminPost("/search/order", {
+    limit: 1,
+    sort: [{ field: "createdAt", order: "DESC" }],
+    filter: [{ type: "equals", field: "orderCustomer.email", value: "smoke@example.com" }],
+  }, token);
+  const order = orders.data[0];
+  await adminPost(`/_action/order/${order.id}/state/process`, {}, token);
+
+  // the text of setup/mails/order.state.in_progress/de-DE
+  const subject = `Ihre Bestellung ${order.orderNumber} ist in der Küche`;
+  let messages = [];
+  let mail;
+  for (let i = 0; i < 30 && !mail; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 2000));
+    ({ messages } = await (await fetch(`${MAILPIT}/api/v1/messages`)).json());
+    mail = messages.find((m) => m.Subject === subject);
+  }
+  expect(mail, `expected "${subject}", got: ${messages.map((m) => m.Subject).join(", ")}`);
+
+  const { HTML, Text } = await (await fetch(`${MAILPIT}/api/v1/message/${mail.ID}`)).json();
+  expect(HTML.includes(order.orderNumber) && Text.includes(order.orderNumber), "no order number in the mail");
+  for (const link of new Set(`${HTML}\n${Text}`.match(/https?:\/\/[^\s"'<>]+/g))) {
+    const { status } = await fetch(link);
+    expect(status < 400, `dead link in the mail: ${link} (HTTP ${status})`);
+  }
 });
 
 await browser.close();

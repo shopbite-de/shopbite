@@ -1,0 +1,13 @@
+{% set telephone = config('ShopBitePlugin.config.telephone')|default('')|trim %}
+Guten Tag {{ order.orderCustomer.firstName }} {{ order.orderCustomer.lastName }},
+
+Ihre Bestellung {{ order.orderNumber }} wurde storniert.
+
+{% if telephone %}
+Haben Sie Fragen dazu? Dann rufen Sie uns bitte an: {{ telephone }}
+{% else %}
+Haben Sie Fragen dazu? Dann wenden Sie sich bitte direkt an das Restaurant.
+{% endif %}
+
+Viele Grüße
+{{ salesChannel.translated.name }}
