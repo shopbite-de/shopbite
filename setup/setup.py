@@ -508,24 +508,26 @@ def load_mails():
     return mails
 
 
-def setup_mails(api, channel):
+def setup_mails(api):
     """Writes our texts into Shopware's default mail templates, which its flows already send.
 
     Shopware sets updatedAt of a translation with the first write through the API or the
     Administration. Empty means: still the text Shopware installed. So a language somebody has
     edited stays as it is (all of it, subject and body belong together), and so do our own texts
-    once written. Templates newer than the sales channel are not Shopware's but made in the
-    Administration: a duplicate has no updatedAt and keeps systemDefault, even with edited texts."""
+    once written. Only the oldest template of a type is Shopware's: a duplicate made in the
+    Administration has no updatedAt and keeps systemDefault, even with edited texts."""
     mails = load_mails()
     locales = {row["id"]: row["locale"]["code"] for row in api.search("language", {"associations": {"locale": {}}})}
     templates = api.search("mail-template", {
-        "filter": [{"type": "range", "field": "createdAt", "parameters": {"lt": channel["createdAt"]}},
-                   {"type": "equalsAny", "field": "mailTemplateType.technicalName", "value": list(mails)}],
+        "filter": [{"type": "equalsAny", "field": "mailTemplateType.technicalName", "value": list(mails)}],
+        "sort": [{"field": "createdAt"}],
         "associations": {"mailTemplateType": {}, "translations": {}},
     })
-    payload, written = [], []
+    oldest = {}
     for template in templates:
-        technical_name = template["mailTemplateType"]["technicalName"]
+        oldest.setdefault(template["mailTemplateType"]["technicalName"], template)
+    payload, written = [], []
+    for technical_name, template in oldest.items():
         translations = {}
         for row in template["translations"]:
             locale = locales.get(row["languageId"])
@@ -569,7 +571,7 @@ def main():
         os.chmod(DEV_ENV_FILE, 0o666)
     print(f"storefront config written, open {STOREFRONT_URL}")
     try:
-        setup_mails(api, channel)
+        setup_mails(api)
     except Exception as err:  # noqa: BLE001 - the shop works with Shopware's own texts, too
         print(f"mail texts not written: {err}", file=sys.stderr)
     setup_backoffice(api, ctx)
