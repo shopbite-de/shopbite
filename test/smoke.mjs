@@ -188,6 +188,13 @@ await step("mail when the order goes to the kitchen", async () => {
   }
   expect(mail, `expected "${subject}", got: ${messages.map((m) => m.Subject).join(", ")}`);
 
+  // a second mail about the same change would come from the queue right after the first
+  await new Promise((r) => setTimeout(r, 3000));
+  ({ messages } = await (await fetch(`${MAILPIT}/api/v1/messages`)).json());
+  const others = ["Bestellbestätigung", "Kontaktanfrage"];
+  const stateMails = messages.map((m) => m.Subject).filter((s) => !others.some((other) => s.includes(other)));
+  expect(stateMails.length === 1, `expected one mail about the new state, got: ${stateMails.join(", ")}`);
+
   const { HTML, Text } = await (await fetch(`${MAILPIT}/api/v1/message/${mail.ID}`)).json();
   expect(HTML.includes(order.orderNumber) && Text.includes(order.orderNumber), "no order number in the mail");
   for (const link of new Set(`${HTML}\n${Text}`.match(/https?:\/\/[^\s"'<>]+/g))) {

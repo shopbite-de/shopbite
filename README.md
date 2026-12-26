@@ -63,7 +63,7 @@ docker compose up
  │   ├─ init       installs Shopware / runs updates on every start
  │   ├─ worker     message queue (mails, indexing, thumbnails)
  │   └─ scheduler  scheduled tasks
- ├─ setup       sales channel, opening hours and demo menu (setup/menu.json)
+ ├─ setup       sales channel, opening hours, demo menu (setup/menu.json), mail texts (setup/mails/)
  ├─ storefront  your storefront from ./storefront           :3000
  ├─ backoffice  simple admin for the restaurant staff        :3010
  ├─ database    MariaDB 11.8
