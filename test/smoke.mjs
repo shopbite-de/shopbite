@@ -1,5 +1,6 @@
 // End-to-end smoke test of the running quickstart stack (docker compose up -d):
-// start page, a dish in every menu section, pizza with an extra, guest checkout with delivery, contact form,
+// start page, a dish in every menu section, pizza with an extra, guest checkout with delivery,
+// menu search without the extras, contact form,
 // both mails in Mailpit, mail about a new state of the order (setup/mails/).
 //
 //   cd test && npm ci && npx playwright install chromium && npm run smoke
@@ -139,6 +140,19 @@ await step("guest checkout", async () => {
   );
   await order.click();
   await page.waitForURL(/\/erfolg/);
+});
+
+await step("search lists dishes, not their extras", async () => {
+  // the dish comes first: only a page that shows its results can prove that the extra is missing
+  await page.goto(`${STOREFRONT}/suche?q=salami`);
+  await page.getByText("Pizza Salami").first().waitFor();
+  expect(!(await page.getByText("Extra Salami").count()), "the search for salami lists Extra Salami as a dish");
+
+  const response = await fetch(`${STOREFRONT}/api/search?query=extra`);
+  expect(response.ok, `search for extra: HTTP ${response.status}`);
+  const listing = await response.json();
+  const extras = (listing.dishes ?? listing.elements).map((dish) => dish.name).filter((name) => name.startsWith("Extra "));
+  expect(!extras.length, `the search for extra lists ${extras.join(", ")}`);
 });
 
 await step("contact form", async () => {
