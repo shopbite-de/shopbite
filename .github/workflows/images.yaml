@@ -160,7 +160,8 @@ jobs:
 
       # Its checks skip themselves while the images carry plugin 1.10.1 or storefront 2.4.0 (or
       # older), the last releases without the hardening, the lead time checks while they carry
-      # plugin 1.11.0 or storefront 2.5.0; from the next releases on they gate.
+      # plugin 1.11.0 or storefront 2.5.0, those of orders for later days while they carry plugin
+      # 1.16.5 or storefront 3.5.1; from the next releases on they gate.
       - name: Hardening test
         working-directory: test
         env:
