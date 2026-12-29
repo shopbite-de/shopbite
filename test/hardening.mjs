@@ -8,25 +8,30 @@
 //   lead times  delivery and pickup with their own lead time (shipping methods "Lieferung" and
 //               "Abholung" of setup/setup.py): config and settings routes, ordering window per
 //               method, wording, earliest time and order comment in the checkout
+//   later days  an order for tomorrow (plugin setting preorderDays): custom fields, refusals,
+//               the day in the order confirmation (setup/mails/), the day in the checkout
 //
 //   docker compose -f compose.yaml -f test/compose.hardening.yaml up -d --no-deps storefront
 //   cd test && npm ci && npx playwright install chromium
 //   HARDENING_GEOAPIFY_KEY=hardening-dummy-key npm run hardening
 //
-// Without the overlay (no Geoapify key) the autocomplete check only verifies that nothing leaks.
+// Without the overlay (no Geoapify key) the autocomplete check only verifies that nothing leaks,
+// and the checkout check of an order for a later day is skipped: the storefront keeps these orders
+// behind the preview switch NUXT_SHOP_BITE_FEATURE_PREORDER, which the overlay turns on.
 //
 // Every check prints ok, FAIL or skip; the script exits non-zero when one failed. The plugin
 // checks run only when the installed plugin is newer than PLUGIN_WITHOUT (the last release
 // without these changes), the storefront checks only when STOREFRONT_LAYER_VERSION (the
 // @shopbite-de/storefront release of the image, CI passes it) is unset or newer than
 // STOREFRONT_WITHOUT; the lead time checks likewise against PLUGIN_WITHOUT_LEAD_TIMES and
-// STOREFRONT_WITHOUT_LEAD_TIMES. HARDENING_FORCE=1 runs everything, e.g. to see the checks fail on
-// old images.
+// STOREFRONT_WITHOUT_LEAD_TIMES. The checks of orders for later days need a plugin newer than
+// PLUGIN_WITHOUT_LATER_DAYS; the one in the checkout asks the storefront itself whether it takes
+// them. HARDENING_FORCE=1 runs everything, e.g. to see the checks fail on old images.
 //
-// Settings changed for a check (ordering pause, holiday, opening hours, a lead time, a staff
-// user) are restored in finally blocks.
+// Settings changed for a check (ordering pause, holiday, opening hours, a lead time, days ahead,
+// a staff user) are restored in finally blocks.
 //
-// Env: STOREFRONT_URL, SHOPWARE_URL, ADMIN_USER, ADMIN_PASSWORD, STOREFRONT_LAYER_VERSION,
+// Env: STOREFRONT_URL, SHOPWARE_URL, MAILPIT_URL, ADMIN_USER, ADMIN_PASSWORD, STOREFRONT_LAYER_VERSION,
 // HARDENING_GEOAPIFY_KEY (the dummy key the stack was started with, see compose.hardening.yaml),
 // HARDENING_FORCE, SMOKE_SCREENSHOTS=<dir> (screenshot of a failed browser check).
 import { chromium } from "playwright";
@@ -35,6 +40,7 @@ import { randomUUID } from "node:crypto";
 
 const STOREFRONT = process.env.STOREFRONT_URL ?? "http://localhost:3000";
 const SHOPWARE = process.env.SHOPWARE_URL ?? "http://localhost:8000";
+const MAILPIT = process.env.MAILPIT_URL ?? "http://localhost:8025";
 const ADMIN_USER = process.env.ADMIN_USER ?? "admin";
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? "shopbite";
 const GEOAPIFY_KEY = process.env.HARDENING_GEOAPIFY_KEY ?? "";
@@ -52,12 +58,15 @@ const STOREFRONT_WITHOUT = "2.4.0";
 // lead time per shipping method (shopbite#6)
 const PLUGIN_WITHOUT_LEAD_TIMES = "1.11.0";
 const STOREFRONT_WITHOUT_LEAD_TIMES = "2.5.0";
+// orders for later days (storefront#691)
+const PLUGIN_WITHOUT_LATER_DAYS = "1.16.5";
 
 // Ids of the quickstart setup (setup/setup.py) and the plugin (StaffRoleInstaller)
 const SHOPBITE_CHANNEL_NAME = "ShopBite";
 const PERSONAL_ROLE_ID = "493f47fa65684ad8829c852f523fe45c";
 const BRANCH_FIELD = "shopbite_sales_channel_ids";
 const ORDERING_OPEN = "ShopBitePlugin.config.isCheckoutEnabled";
+const DAYS_AHEAD = "ShopBitePlugin.config.preorderDays";
 // shipping methods of setup/setup.py with fulfillment and lead time
 const DELIVERY = { technicalName: "shopbite_delivery", name: "Lieferung", fulfillment: "delivery", minutes: 30, wording: "Wunschlieferzeit" };
 const PICKUP = { technicalName: "shopbite_pickup", name: "Abholung", fulfillment: "pickup", minutes: 15, wording: "Wunschabholzeit" };
@@ -168,6 +177,7 @@ function gatedCheck(name, { plugin, storefront }, fn) {
 const pluginCheck = (name, fn) => gatedCheck(name, { plugin: PLUGIN_WITHOUT }, fn);
 const storefrontCheck = (name, fn) => gatedCheck(name, { storefront: STOREFRONT_WITHOUT }, fn);
 const leadTimeCheck = (name, fn) => gatedCheck(name, { plugin: PLUGIN_WITHOUT_LEAD_TIMES }, fn);
+const laterDayCheck = (name, fn) => gatedCheck(name, { plugin: PLUGIN_WITHOUT_LATER_DAYS }, fn);
 const leadTimeStorefrontCheck = (name, fn) =>
   gatedCheck(name, { plugin: PLUGIN_WITHOUT_LEAD_TIMES, storefront: STOREFRONT_WITHOUT_LEAD_TIMES }, fn);
 
@@ -824,6 +834,192 @@ await leadTimeStorefrontCheck("checkout: wording and earliest time follow the sh
     order.deliveries?.[0]?.shippingMethodId === pickup.id,
     `shipping method ${order.deliveries?.[0]?.shippingMethodId}, expected ${pickup.id} (Abholung)`,
   );
+});
+
+// --- Orders for a later day ----------------------------------------------------------------
+
+const shopTimeZone = channel.businessTimeZone || DEFAULT_TIME_ZONE;
+
+/** `days` after today at `time` (HH:MM) in the shop's time zone: the moment, and how texts name it. */
+function wishedMoment(days, time) {
+  const date = new Date(Date.parse(new Intl.DateTimeFormat("en-CA", { timeZone: shopTimeZone }).format()) + days * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  // the clock of the zone read as if it were UTC, minus UTC: the offset at that moment
+  const asUtc = new Date(`${date}T${time}:00Z`);
+  const clock = asUtc.toLocaleString("sv-SE", { timeZone: shopTimeZone }).replace(" ", "T");
+  const at = new Date(2 * asUtc.getTime() - Date.parse(`${clock}Z`));
+  const words = (options) => new Intl.DateTimeFormat("de-DE", { timeZone: "UTC", ...options }).format(asUtc);
+  const weekday = words({ weekday: "long" });
+  return {
+    date,
+    at,
+    // second line of the comment, as the storefront writes it
+    commentLine: `Wunschtag: ${weekday}, ${words({ day: "2-digit", month: "2-digit", year: "numeric" })}`,
+    inMail: `${weekday}, ${words({ day: "numeric", month: "long", year: "numeric" })}, ${time} Uhr`,
+  };
+}
+
+/** Why a check of "tomorrow" cannot run now: midnight would make it today halfway through. */
+const midnightIsNear = () =>
+  wallClock(new Date(Date.now() + 3 * 60_000), shopTimeZone).sameDay
+    ? null
+    : { skip: "less than 3 minutes to midnight in the shop's time zone" };
+
+/** Runs `fn` while guests may order `days` days ahead, then restores the setting. */
+async function withDaysAhead(days, fn) {
+  const config = await admin.must(
+    "GET",
+    `/_action/system-config?domain=ShopBitePlugin.config&salesChannelId=${channel.id}`,
+  );
+  const original = config?.[DAYS_AHEAD] ?? null;
+  try {
+    const after = await admin.must("PATCH", `/_action/shopbite/settings/${channel.id}`, { preorderDays: days });
+    expect(after.preorderDays === days, `preorderDays after PATCH: ${json(after.preorderDays)}, expected ${days}`);
+    return await fn();
+  } finally {
+    await admin.must("POST", "/_action/system-config/batch", { [channel.id]: { [DAYS_AHEAD]: original } });
+  }
+}
+
+/** Runs `fn` with a holiday on the day of `moment`, then removes it. */
+async function withHoliday(moment, fn) {
+  const id = randomUUID().replaceAll("-", "");
+  try {
+    await admin.must("POST", "/shopbite-holiday", {
+      id,
+      salesChannelId: channel.id,
+      start: moment.toISOString(),
+      end: moment.toISOString(),
+    });
+    return await fn();
+  } finally {
+    await admin.request("DELETE", `/shopbite-holiday/${id}`);
+  }
+}
+
+/** The order has the wished moment, the print time and the delivery day the plugin writes. */
+function expectLaterDay(order, wish, leadTimeMinutes) {
+  const { shopbite_wished_at: wishedAt, shopbite_print_at: printAt } = order.customFields ?? {};
+  for (const [field, value, expected] of [
+    ["shopbite_wished_at", wishedAt, wish.at.getTime()],
+    // the lead time and an hour earlier
+    ["shopbite_print_at", printAt, wish.at.getTime() - (leadTimeMinutes + 60) * 60_000],
+  ]) {
+    expect(/T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/.test(value ?? ""), `${field} ${json(value)} is no moment with an offset`);
+    expect(Date.parse(value) === expected, `${field} ${value}, expected ${new Date(expected).toISOString()}`);
+  }
+  const day = order.deliveries?.[0]?.shippingDateEarliest;
+  expect(day?.startsWith(wish.date), `delivery day ${json(day)}, expected ${wish.date}`);
+}
+
+/** The order confirmation names day and time once, and `note` is all that is left of the comment. */
+async function expectDayInMail(order, email, wish, note) {
+  // mails leave through the message queue, give the worker a moment
+  let message;
+  for (let i = 0; i < 30 && !message; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 2000));
+    const { messages } = await (await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`)).json();
+    message = messages.find((m) => m.Subject.includes(order.orderNumber));
+  }
+  expect(message, `no order confirmation for ${email}`);
+  const { HTML, Text } = await (await fetch(`${MAILPIT}/api/v1/message/${message.ID}`)).json();
+  for (const [part, body] of [["HTML", HTML], ["text", Text]]) {
+    expect(body.includes(`Wunschlieferzeit: ${wish.inMail}`), `"${wish.inMail}" is missing in the ${part} of the order confirmation:\n${Text}`);
+    expect(!body.includes("Wunschtag"), `the ${part} of the order confirmation repeats the day as the guest's message:\n${Text}`);
+    expect(body.includes("Ihre Nachricht") === Boolean(note) && body.includes(note), `message in the ${part}, expected ${json(note)}:\n${Text}`);
+  }
+}
+
+await laterDayCheck("order for tomorrow while closed today: fields, delivery day and mail", async () => {
+  const nearMidnight = midnightIsNear();
+  if (nearMidnight) return nearMidnight;
+  const wish = wishedMoment(1, "18:30");
+  const note = "Bitte klingeln.";
+  const store = await guestCart();
+  const placed = await withDaysAhead(1, () =>
+    withHoliday(new Date(), () =>
+      store.must("POST", "/checkout/order", {
+        shopbiteWishedAt: wish.at.toISOString(),
+        customerComment: ["Wunschlieferzeit: 18:30", wish.commentLine, note].join("\n"),
+      }),
+    ),
+  );
+  const [order] = await admin.search("order", { ids: [placed.id], associations: { deliveries: {}, orderCustomer: {} } });
+  expectLaterDay(order, wish, DELIVERY.minutes);
+  await expectDayInMail(order, order.orderCustomer.email, wish, note);
+});
+
+await laterDayCheck("orders for later days are refused: too far ahead, on a holiday, outside the hours", async () => {
+  const nearMidnight = midnightIsNear();
+  if (nearMidnight) return nearMidnight;
+  const store = await guestCart();
+  const tomorrow = wishedMoment(1, "18:30").at;
+  const expectRefused = async (moment, key) => {
+    const order = await store.request("POST", "/checkout/order", { shopbiteWishedAt: moment.toISOString() });
+    const [error] = order.data?.errors ?? [];
+    expect(
+      order.status === 400 && error?.code === "CHECKOUT__CART_INVALID" && error.detail?.includes(key),
+      `${moment.toISOString()}: HTTP ${order.status} ${json(order.data).slice(0, 300)}, expected 400 with ${key}`,
+    );
+  };
+  await withDaysAhead(0, () => expectRefused(tomorrow, "shopbite-ordering-wish-too-far"));
+  await withDaysAhead(1, async () => {
+    await expectRefused(wishedMoment(2, "18:30").at, "shopbite-ordering-wish-too-far");
+    await withHoliday(tomorrow, () => expectRefused(tomorrow, "shopbite-ordering-wish-holiday"));
+    await withClosingTime("18:00", () => expectRefused(tomorrow, "shopbite-ordering-wish-closed"));
+    // the same request is fine once nothing speaks against it
+    await store.must("POST", "/checkout/order", { shopbiteWishedAt: tomorrow.toISOString() });
+  });
+});
+
+await laterDayCheck("checkout: an order for tomorrow", async () => {
+  const nearMidnight = midnightIsNear();
+  if (nearMidnight) return nearMidnight;
+  const wish = wishedMoment(1, "18:30");
+  const email = `hardening-later-day-${Date.now()}@example.com`;
+  const skipped = await withDaysAhead(1, async () => {
+    // Asked instead of a version: no release has the feature yet, and it waits behind a switch.
+    // Once a release has it switched on, gate on that version, so that a break cannot hide here.
+    const config = await (await fetch(`${STOREFRONT}/api/shop/config?fresh=1`)).json().catch(() => ({}));
+    if (config.preorderDays !== 1) {
+      const reason = "the storefront takes no orders for later days (older layer, or started without test/compose.hardening.yaml)";
+      expect(!FORCE, reason);
+      return { skip: reason };
+    }
+    browser ??= await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, timezoneId: SHOP_TIME_ZONE });
+    page.setDefaultTimeout(30_000);
+    try {
+      await page.goto(`${STOREFRONT}/Speisekarte/Pizza/`, { waitUntil: "networkidle" });
+      await page.getByText(DISH).first().click();
+      await addToCart(page);
+      await page.goto(`${STOREFRONT}/bestellung/kasse`, { waitUntil: "networkidle" });
+      const day = page.getByRole("combobox", { name: "Tag", exact: true });
+      const label = await day.locator("option", { hasText: /^\s*Morgen, / }).textContent();
+      await day.selectOption({ label: label.trim() });
+      await page.getByLabel(DELIVERY.wording, { exact: true }).fill("18:30");
+      await saveGuestDetails(page, email);
+      await page.getByRole("button", { name: "Zahlungspflichtig bestellen", exact: true }).click();
+      await page.waitForURL(/\/erfolg/);
+    } catch (error) {
+      await page.screenshot({ path: `${SHOTS ?? "."}/hardening-failed.png`, fullPage: true }).catch(() => {});
+      throw error;
+    } finally {
+      await page.close();
+    }
+  });
+  if (skipped) return skipped;
+
+  const [order] = await admin.search("order", {
+    filter: [{ type: "equals", field: "orderCustomer.email", value: email }],
+    associations: { deliveries: {} },
+  });
+  expect(order, `no order of ${email}`);
+  const comment = `Wunschlieferzeit: 18:30\n${wish.commentLine}`;
+  expect(order.customerComment === comment, `comment ${json(order.customerComment)}, expected ${json(comment)}`);
+  expectLaterDay(order, wish, DELIVERY.minutes);
+  await expectDayInMail(order, email, wish, "");
 });
 
 await browser?.close();
