@@ -1,0 +1,84 @@
+name: vitals
+
+# Core Web Vitals of public pages, measured away from the developer's machine: three runners at once,
+# the median of the three is the verdict (.github/vitals/). Started by hand or by a script:
+#   gh workflow run vitals.yaml -f urls="https://demo.shopbite.de/ https://demo.shopbite.de/Speisekarte/Pizza/"
+# The log and the artifact `vitals` are public, so only our own public sites are measured here.
+run-name: vitals ${{ inputs.id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      urls:
+        description: Pages, separated by spaces (demo.shopbite.de or shopbite.de)
+        required: true
+        default: https://demo.shopbite.de/ https://demo.shopbite.de/Speisekarte/Pizza/
+      id:
+        description: Any text, to find this run again
+        default: by hand
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2, 3]
+    container: mcr.microsoft.com/playwright:v1.65.1-noble
+    env:
+      HOME: /root
+    steps:
+      - uses: actions/checkout@v7
+      - name: Measure
+        shell: bash
+        env:
+          URLS: ${{ inputs.urls }}
+          # Lighthouse's benchmarkIndex of the machine the limits were set on
+          REFERENCE_CPU: 3050
+        run: |
+          read -ra urls <<<"$URLS"
+          for u in "${urls[@]}"; do
+            [[ "$u" =~ ^https://(demo\.)?shopbite\.de(/[^[:space:]]*)?$ ]] || { echo "not one of our public sites: $u"; exit 1; }
+          done
+          mkdir -p /tmp/lh && cp .github/vitals/vitals.mjs /tmp/lh/ && cd /tmp/lh
+          npm init -y >/dev/null && npm install --no-audit --no-fund lighthouse@13.9.1 >/dev/null
+          export OUT_DIR=/tmp/lh CHROME_PATH="$(ls -d /ms-playwright/chromium-*/chrome-linux*/chrome | head -1)"
+          node vitals.mjs "${urls[@]}" || [ -f vitals.json ]
+      - uses: actions/upload-artifact@v7
+        with:
+          name: runner-${{ matrix.runner }}
+          path: /tmp/lh/vitals.json
+          retention-days: 7
+
+  verdict:
+    needs: measure
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: runner-*
+          path: runners
+      - name: Verdict
+        run: |
+          mkdir -p runners
+          set +e; node .github/vitals/verdict.mjs runners | tee verdict.txt
+          status=${PIPESTATUS[0]}
+          echo "$status" > status.txt
+          { echo '```'; cat verdict.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+        shell: bash
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: vitals
+          path: |
+            vitals.json
+            verdict.txt
+            status.txt
+          retention-days: 30
