@@ -71,6 +71,7 @@ for (const url of urls) {
             cls: a['cumulative-layout-shift'].numericValue,
             tbt: a['total-blocking-time'].numericValue,
             bench: r.lhr.environment.benchmarkIndex,
+            shifts: (a['layout-shifts']?.details?.items ?? []).slice(0, 3).map((x) => `${(x.score ?? 0).toFixed(3)} ${x.node?.selector ?? '?'} (${(x.node?.nodeLabel ?? '').slice(0, 60)})`),
           });
         }
       } finally {
@@ -83,6 +84,8 @@ for (const url of urls) {
     console.log(
       `${green ? 'GREEN' : 'RED  '} ${preset.padEnd(7)} score ${String(m.score).padStart(3)}  LCP ${(m.lcp / 1000).toFixed(1)} s  CLS ${m.cls.toFixed(3)}  TBT ${Math.round(m.tbt)} ms  CPU ${Math.round(m.bench)} x${cpuSlowdownMultiplier.toFixed(1)}  ${url}`,
     );
+    // which elements moved: a shift may show on the runners only
+    if (m.cls > 0.1) for (const shift of samples.find((x) => x.cls === m.cls).shifts) console.log(`      shift ${shift}`);
   }
 }
 
