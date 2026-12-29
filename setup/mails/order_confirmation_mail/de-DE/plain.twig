@@ -20,6 +20,14 @@
 {% set fulfillment = 'delivery' %}
 {% endif %}
 {% endif %}
+{# an order for a later day: the ShopBite plugin (1.17.0 and newer) writes the wished moment, ISO 8601; the storefront names the day in the second line, too #}
+{% set wishedAt = order.customFields.shopbite_wished_at ?? '' %}
+{% if wishedAt matches '/^\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}/' %}
+{% set wishedTime = wishedAt|format_datetime(pattern='EEEE, d. MMMM y, HH:mm', timezone=timeZone, locale='de-DE') %}
+{% if note|split("\n")|first|trim matches '/^Wunschtag: \\p{L}+, \\d{2}\\.\\d{2}\\.\\d{4}$/u' %}
+{% set note = note|split("\n")|slice(1)|join("\n")|trim %}
+{% endif %}
+{% endif %}
 {# delivery address; billing address when it differs, for a pickup when it has a company #}
 {% set address = fulfillment == 'pickup' ? null : (delivery.shippingOrderAddress ?? null) %}
 {% set billing = (order.addresses ?? [])|filter(entry => entry.id == order.billingAddressId)|first ?: null %}
