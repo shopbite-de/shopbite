@@ -212,7 +212,7 @@ await step("mail when the order goes to the kitchen", async () => {
   await adminPost(`/_action/order/${order.id}/state/process`, {}, token);
 
   // the text of setup/mails/order.state.in_progress/de-DE
-  const subject = `Ihre Bestellung ${order.orderNumber} ist in der Küche`;
+  const subject = `Ihre Bestellung ${order.orderNumber} ist angenommen`;
   let messages = [];
   let mail;
   for (let i = 0; i < 30 && !mail; i++) {
