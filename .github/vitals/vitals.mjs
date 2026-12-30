@@ -8,10 +8,14 @@ import desktopConfig from 'lighthouse/core/config/desktop-config.js';
 import * as chromeLauncher from 'chrome-launcher';
 
 const RUNS = 3;
+// Lighthouse now and then ends a run without all metrics. Such a run is repeated; a page that keeps failing stops the script.
+const SPARE_RUNS = 3;
 // Lighthouse slows the CPU down by a fixed factor (phone: 4), so a slower machine measures a slower page.
 // With REFERENCE_CPU (a benchmarkIndex) the factor is adapted to the machine, as measured in the warm-up run.
 const REFERENCE_CPU = Number(process.env.REFERENCE_CPU ?? 0);
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+const METRICS = ['largest-contentful-paint', 'cumulative-layout-shift', 'total-blocking-time'];
+const missingMetrics = (lhr) => METRICS.filter((id) => !Number.isFinite(lhr.audits[id]?.numericValue));
 const results = [];
 const bad = [];
 const urls = [];
@@ -49,6 +53,7 @@ for (const url of urls) {
     let cpuSlowdownMultiplier = throttling.cpuSlowdownMultiplier;
     // a measurement is not a visit: the analytics script loads as for a guest, but it reports nothing
     const blockedUrlPatterns = ['*matomo.php*'];
+    let spare = SPARE_RUNS;
     for (let i = 0; i <= RUNS; i++) {
       const chrome = await chromeLauncher.launch({
         chromePath: process.env.CHROME_PATH,
@@ -60,6 +65,14 @@ for (const url of urls) {
           { port: chrome.port, onlyCategories: ['performance'], logLevel: 'error', throttling: { ...throttling, cpuSlowdownMultiplier }, blockedUrlPatterns },
           config,
         );
+        const missing = missingMetrics(r.lhr);
+        if (missing.length) {
+          const reason = r.lhr.runtimeError?.code ?? r.lhr.audits[missing[0]]?.errorMessage ?? 'no reason given';
+          console.log(`INCOMPLETE ${preset} ${url}: no ${missing.join(', ')} (${reason})`);
+          if (spare-- === 0) throw new Error(`${preset} ${url}: Lighthouse gave no complete result`);
+          i--;
+          continue;
+        }
         if (i === 0 && REFERENCE_CPU) {
           cpuSlowdownMultiplier = Math.max(1, (throttling.cpuSlowdownMultiplier * r.lhr.environment.benchmarkIndex) / REFERENCE_CPU);
         }
