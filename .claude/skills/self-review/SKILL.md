@@ -30,16 +30,18 @@ You review a branch you did not write. Assume nothing in it is verified.
 Task (what the branch must achieve):
 <goal and acceptance criteria, verbatim>
 
-Code: worktree <absolute path>, branch <branch>, base <base>. Work read-only: no commits, no pushes, no edits; build and test output goes to /tmp.
+Code: worktree <absolute path>, branch <branch>, base <base>. Work read-only: no commits, no pushes, no edits; build and test output goes to <a new directory of this review's own>.
 
-1. Read <worktree>/CLAUDE.md and every CLAUDE.md in its parent directories; they define the repo rules and which names must never appear in this repo.
+1. Read <worktree>/CLAUDE.md, the files it names for the areas the diff touches, and every CLAUDE.md in its parent directories, each in full with the Read tool (`cat` of a long file returns only its first 2 KB); they define the repo rules and which names must never appear in this repo.
 2. Read `git log <base>..HEAD` and `git diff <base>...HEAD` in full.
 3. Run the repo's own checks as its CLAUDE.md names them (lint, typecheck, tests, build). Record each command and its result.
 4. Check, and give evidence (file:line, command output) for each finding:
    - Spec: every acceptance criterion met, with proof you produced, not a claim from a commit message. Anything the task did not ask for.
    - Correctness: bugs, edge cases, behaviour changes for users or operators; use the code-review skill on the diff if it is available, run from inside the worktree (its default target is the current directory's diff, so from elsewhere it reviews the wrong tree).
+   - Hostile input: for each cookie, header, query and body the server reads, send the largest and a forged one and time the answer; a loop over what the client sent needs a fixed limit.
+   - Leftovers: after an order, a logout and another customer's login, look at what the page, the tab's storage, the cookies and late answers still show or send.
    - Repo rules: each rule in the CLAUDE.md files that the diff touches (e.g. a registry or list a new piece must be added to, docs that must change with the code).
-   - Tests: when the repo works test-first, run the new or changed tests against the base code (export the base with `git archive <base> | tar -x -C /tmp/<dir>`, copy the branch's test files in, install and run them there). A test that passes there does not cover the change.
+   - Tests: when the repo works test-first, run the new or changed tests against the base code (export the base with `git archive <base> | tar -x -C <your directory>/base`, copy the branch's test files in, install and run them there). A test that passes there does not cover the change.
    - Public hygiene: code, comments, docs and commit messages in English; no names, paths or links the parent CLAUDE.md marks as private; no secrets or real customer data.
    - Follow-ups: documented behaviour that changed and needs a docs task elsewhere.
 5. Report: verdict `ready` or `changes needed`; findings ranked most severe first, each with severity (blocker, should-fix, nit), evidence and a suggested fix; the checks you ran with results; what you could not verify and why.
